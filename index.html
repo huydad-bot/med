@@ -70,12 +70,20 @@ const D=[["내분비내과","경구 혈당강하제","메트포르민","Metformi
 const $=i=>document.getElementById(i),E=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const norm=s=>s.toLowerCase().replace(/[\s·\-]/g,'');
 const depts=[...new Set(D.map(r=>r[0]))],K='im-formulary-review-v1';
-const X=D.map(r=>({r,a:norm(r[2]+' '+r[3]+' '+r[4]),b:norm(r.join(' '))}));
+// 전해질 약어 통일: 저K = 저칼륨 = 저칼륨혈증
+const EL={na:'나트륨',k:'칼륨',ca:'칼슘',mg:'마그네슘',p:'인산'},EA='Na|K|Ca|Mg|P',EK=Object.values(EL).join('|');
+const canon=s=>s.replace(new RegExp(`([저고])(${EA})/(${EA})(?![a-z])`,'gi'),'$1$2/$1$3').replace(new RegExp(`([저고])(${EA})(?![a-z])`,'gi'),(m,h,e)=>h+EL[e.toLowerCase()]+'혈증').replace(new RegExp(`([저고])(${EK})(?!혈증|뇨|[가-힣]*식)`,'g'),'$1$2혈증');
+const key=s=>norm(s)+'\n'+norm(canon(s));
+// 검색 순서: 약품명 → 적응증 → 계열 → 부작용 → 용법·주의 (앞 단계 내용을 누적해 비교)
+const TIER=['약품명 일치','적응증 일치','계열 일치','부작용 일치','용법 · 주의 등 일치'];
+const X=D.map(r=>{const p=[[2,3,4],[6],[1],[8],[0,5,7,9,10]].map(f=>key(f.map(i=>r[i]).join(' ')));return{r,p:p.map((_,i)=>p.slice(0,i+1).join('\n')),f:key(r[6].split(',')[0])}});
 let dept='내분비내과',flag=false,R={};try{R=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
 const save=()=>{try{localStorage.setItem(K,JSON.stringify(R))}catch(e){}stat()};
-const terms=()=>$('q').value.trim().split(/\s+/).map(norm).filter(Boolean);
+const terms=()=>$('q').value.trim().split(/\s+/).map(w=>[norm(w),norm(canon(w))]).filter(w=>w[0]);
+const has=(s,T)=>T.every(t=>s.includes(t[0])||s.includes(t[1]));
 function hl(node,text){const w=$('q').value.trim().split(/\s+/).filter(Boolean);if(!w.length){node.append(text);return}
- const re=new RegExp('('+w.map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');text.split(re).forEach((p,i)=>node.append(i%2?E('mark','',p):p))}
+ const alt=w.flatMap(s=>{const o=[s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')],m=canon(s).match(new RegExp(`^([저고])(${EK})혈증$`));if(m){const e=Object.keys(EL).find(k=>EL[k]===m[2]);o.unshift(`${m[1]}${m[2]}(?:혈증)?`,`${m[1]}(?:(?:${EA})/)?${e}(?![a-z])`)}return o});
+ const re=new RegExp('('+alt.join('|')+')','gi');text.split(re).forEach((p,i)=>node.append(i%2?E('mark','',p):p))}
 function cell(cls,lab,text,split){const d=E('div',cls);d.append(E('span','lb',lab));const v=E('div');(split?text.split('; '):[text]).forEach(s=>{const l=E('span','ln');hl(l,s);v.append(l)});d.append(v);return [d,v]}
 function row(r){const a=E('div','r'),n=E('div','nm'),b=E('b'),i=E('i'),m=E('em');hl(b,r[2]);hl(i,r[3]);hl(m,r[4]);n.append(b,i,m);if(terms().length)n.append(E('span','dp',r[0]));a.append(n);
  a.append(cell('','함량',r[5])[0],cell('','적응증',r[6])[0],cell('ds','용법',r[7],1)[0],cell('','부작용',r[8])[0]);
@@ -88,9 +96,10 @@ function stat(){const v=Object.values(R),m=v.filter(o=>o.m&&o.m.trim()).length;$
 function render(){const T=terms(),res=$('res'),nav=$('nav');res.replaceChildren();nav.replaceChildren();
  document.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',!T.length&&c.dataset.d===dept));
  const base=X.filter(o=>!flag||o.r[10]);
- if(T.length){const A=[],B=[];base.forEach(o=>{if(T.every(t=>o.a.includes(t)))A.push(o.r);else if(T.every(t=>o.b.includes(t)))B.push(o.r)});
-  [['약품명 일치',A],['적응증 · 내용 일치',B]].forEach(([n,l],i)=>{if(!l.length)return;const h=E('h2','',`${n} ${l.length}개`);h.id='s'+i;res.append(h,table(l))});
-  if(!A.length&&!B.length)res.append(E('p','','일치하는 약품이 없습니다. 다른 성분명이나 상품명으로 검색하십시오.'));return}
+ if(T.length){const G=TIER.map(()=>[]);base.forEach(o=>{const i=o.p.findIndex(p=>has(p,T));if(i>=0)G[i].push(o)});
+  G[1].sort((a,b)=>has(b.f,T)-has(a.f,T)); // 첫 번째 적응증인 약을 먼저
+  G.forEach((l,i)=>{if(!l.length)return;const h=E('h2','',`${TIER[i]} ${l.length}개`);h.id='s'+i;res.append(h,table(l.map(o=>o.r)))});
+  if(!res.children.length)res.append(E('p','','일치하는 약품이 없습니다. 다른 성분명이나 상품명으로 검색하십시오.'));return}
  let gi=0;(dept?[dept]:depts).forEach(d=>{const l=base.filter(o=>o.r[0]===d).map(o=>o.r);if(!l.length)return;res.append(E('h2','',`${d} ${l.length}개`));nav.append(E('b','',d));
   [...new Set(l.map(r=>r[1]))].forEach(g=>{const s=l.filter(r=>r[1]===g),h=E('h3','',g);h.id='g'+gi++;h.append(E('span','',s.length+'개'));res.append(table(s,h));const a=E('a','',g);a.href='#'+h.id;a.append(E('span','',s.length));nav.append(a)})});
  if(!res.children.length)res.append(E('p','','이 분과에는 해당 항목이 없습니다.'))}
